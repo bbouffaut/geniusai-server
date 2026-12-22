@@ -1,0 +1,54 @@
+name: hermes-issue-to-coder
+
+# Workflow projet Hermes <-> GitHub Issue <-> Coder.
+#  - label `hermes:go` pose par Hermes (sur demande de Baptiste) -> cree un chat Coder avec le prompt du commentaire `hermes:coder-prompt`
+#  - commentaire humain sur une Issue avec chat Coder actif -> relaie au chat (`POST /chats/{id}/messages`)
+# Secrets requis : CODER_API_KEY (token API Coder, scope coder:all). Variables codees ici : CODER_URL, CODER_ORG_ID.
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: hermes-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  hermes-issue-to-coder:
+    # Ne tourne que pour hermes:go, ou pour un commentaire qui n'est pas celui d'un bot
+    if: |
+      (github.event_name == 'issues' && github.event.label.name == 'hermes:go') ||
+      (github.event_name == 'issue_comment' && github.event.comment.user.type != 'Bot')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (script only)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Hermes issue -> Coder
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODER_API_KEY: ${{ secrets.CODER_API_KEY }}
+          CODER_URL: https://coder.skails.com
+          CODER_ORG_ID: eb39b6bf-44d9-4ef5-a76a-d58db1fa7f72
+          EVENT_NAME: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+          LABEL_NAME: ${{ github.event.label.name }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          COMMENT_AUTHOR_TYPE: ${{ github.event.comment.user.type }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: python3 .github/scripts/hermes_issue_to_coder.py
