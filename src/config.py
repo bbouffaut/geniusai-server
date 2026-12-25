@@ -385,8 +385,12 @@ handlers = [
 debug_file_handler = None
 if DEBUG_IN_FILE_PATH:
     debug_log_dir = os.path.dirname(DEBUG_IN_FILE_PATH)
-    if debug_log_dir:
-        os.makedirs(debug_log_dir, exist_ok=True)
+    if debug_log_dir and not os.path.isdir(debug_log_dir):
+        # Never create directories from the CLI-supplied path: an unvalidated
+        # value must not be able to create anything anywhere on the host.
+        parser.error(
+            f"--debug-in-file: directory does not exist: {debug_log_dir}"
+        )
     debug_file_handler = logging.FileHandler(DEBUG_IN_FILE_PATH, encoding='utf-8')
     debug_file_handler.setLevel(logging.DEBUG)
     handlers.append(debug_file_handler)

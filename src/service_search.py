@@ -79,10 +79,10 @@ YEAR_MONTH_RE = re.compile(rf"\b([12][0-9]{{3}})\s+({MONTH_PATTERN})\.?\b", re.I
 ISO_DATE_RE = re.compile(r"\b([12][0-9]{3})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12][0-9]|3[01])\b")
 ISO_MONTH_RE = re.compile(r"\b([12][0-9]{3})[-/](0?[1-9]|1[0-2])\b")
 APERTURE_RE = re.compile(
-    r"\b(?:f\s*/?\s*|f-?number\s*|f-?stop\s*|aperture\s*)([0-9]+(?:\.[0-9]+)?)\b",
+    r"\b(?:f\s*(?:/\s*)?|f-?(?:number|stop)\s*|aperture\s*)([0-9]+(?:\.[0-9]+)?)\b",
     re.IGNORECASE,
 )
-ISO_RE = re.compile(r"\biso\s*[-:]?\s*([0-9]+)\b", re.IGNORECASE)
+ISO_RE = re.compile(r"\biso\s*(?:[-:]\s*)?([0-9]+)\b", re.IGNORECASE)
 FOCAL_LENGTH_RE = re.compile(
     r"(?<![-\d])(?<![/])([0-9]+(?:\.[0-9]+)?)\s*mm\b",
     re.IGNORECASE,

@@ -17,7 +17,7 @@ echo "Building server with uv..."
 pushd "${SERVER_DIR}" >/dev/null
 
 if [[ -f pyproject.toml ]]; then
-  uv sync
+  uv sync --no-build
 else
   echo "No pyproject.toml found in ${SERVER_DIR}."
   echo "This script expects an uv project with pyproject.toml."
@@ -25,8 +25,8 @@ else
   exit 1
 fi
 
-# Ensure pyinstaller is available for the build.
-uv pip install pyinstaller
-KMP_DUPLICATE_LIB_OK=TRUE uv run pyinstaller geniusai_server.spec --noconfirm
+# Ensure pyinstaller is available for the build (already pinned in uv.lock).
+uv pip install --only-binary :all: "pyinstaller==6.18.0"
+KMP_DUPLICATE_LIB_OK=TRUE uv run --no-build pyinstaller geniusai_server.spec --noconfirm
 
 popd >/dev/null

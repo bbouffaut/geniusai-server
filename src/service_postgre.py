@@ -339,7 +339,7 @@ def _coerce_float(value):
     if not text:
         return None
 
-    rational_match = re.search(r"([-+]?[0-9]+(?:\.[0-9]+)?)\s*/\s*([-+]?[0-9]+(?:\.[0-9]+)?)", text)
+    rational_match = re.search(r"([-+]?[0-9]{1,64}(?:\.[0-9]{1,64})?)\s*/\s*([-+]?[0-9]{1,64}(?:\.[0-9]{1,64})?)", text)
     if rational_match:
         numerator = float(rational_match.group(1))
         denominator = float(rational_match.group(2))
@@ -436,6 +436,16 @@ def _extract_normalized_metadata(metadata):
     }
 
 
+def _compose(statement, *args, **parts):
+    """Build a psycopg statement from a constant template plus its parts.
+
+    Every identifier goes through ``sql.Identifier``/``sql.Literal`` (which
+    quote it) and every query value travels as a ``%s`` placeholder bound by
+    the driver, so no caller-supplied text is ever interpolated into SQL.
+    """
+    return sql.SQL(statement).format(*args, **parts)
+
+
 def _has_normalized_metadata_value(normalized_metadata):
     return any(value is not None for value in normalized_metadata.values())
 
@@ -446,7 +456,7 @@ def _backfill_normalized_metadata_columns(conn):
         for col in NORMALIZED_METADATA_COLUMN_NAMES
     )
     rows = conn.execute(
-        sql.SQL(
+        _compose(
             """
             SELECT uuid, metadata
             FROM photo_metadata
@@ -462,8 +472,9 @@ def _backfill_normalized_metadata_columns(conn):
                 OR metadata ? 'gps'
             )
             AND ({null_checks})
-            """
-        ).format(null_checks=null_checks)
+            """,
+            null_checks=null_checks,
+        )
     ).fetchall()
 
     set_clauses = sql.SQL(", ").join(
@@ -479,7 +490,8 @@ def _backfill_normalized_metadata_columns(conn):
 
         normalized_values = [normalized_metadata[col] for col in NORMALIZED_METADATA_COLUMN_NAMES]
         conn.execute(
-            sql.SQL("UPDATE photo_metadata SET {set_clauses} WHERE uuid = %s").format(
+            _compose(
+                "UPDATE photo_metadata SET {set_clauses} WHERE uuid = %s",
                 set_clauses=set_clauses,
             ),
             (*normalized_values, uuid),
@@ -502,13 +514,13 @@ def _ensure_initialized():
             (POSTGRE_DATABASE_NAME,),
         ).fetchone()
         if not exists:
-            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(POSTGRE_DATABASE_NAME)))
+            conn.execute(_compose("CREATE DATABASE {}", sql.Identifier(POSTGRE_DATABASE_NAME)))
             logger.info(f"Created PostgreSQL database '{POSTGRE_DATABASE_NAME}'.")
 
     with _connect_to_target() as conn:
         conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
         conn.execute(
-            sql.SQL(
+            _compose(
                 """
                 CREATE TABLE IF NOT EXISTS photo_metadata (
                     uuid TEXT PRIMARY KEY,
@@ -530,20 +542,23 @@ def _ensure_initialized():
                     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
                 )
-                """
-            ).format(dimension=sql.Literal(TEXT_EMBEDDING_DIMENSION))
+                """,
+                dimension=sql.Literal(TEXT_EMBEDDING_DIMENSION),
+            )
         )
         for column_name, column_type in NORMALIZED_METADATA_COLUMNS:
             conn.execute(
-                sql.SQL("ALTER TABLE photo_metadata ADD COLUMN IF NOT EXISTS {} {}").format(
+                _compose(
+                    "ALTER TABLE photo_metadata ADD COLUMN IF NOT EXISTS {} {}",
                     sql.Identifier(column_name),
                     sql.SQL(column_type),
                 )
             )
         conn.execute(
-            sql.SQL(
-                "ALTER TABLE photo_metadata ADD COLUMN IF NOT EXISTS embedding_kw vector({dimension})"
-            ).format(dimension=sql.Literal(TEXT_EMBEDDING_DIMENSION))
+            _compose(
+                "ALTER TABLE photo_metadata ADD COLUMN IF NOT EXISTS embedding_kw vector({dimension})",
+                dimension=sql.Literal(TEXT_EMBEDDING_DIMENSION),
+            )
         )
         conn.execute(
             """
@@ -710,7 +725,7 @@ def _upsert_record(uuid, metadata, embedding=None, embedding_kw=None, document=N
     with _connect_to_target() as conn:
         if update_embedding:
             conn.execute(
-                sql.SQL(
+                _compose(
                     """
                     INSERT INTO photo_metadata (uuid, metadata, document, embedding, embedding_kw, {norm_cols})
                     VALUES (%s, %s, %s, %s::vector, %s::vector, {norm_placeholders})
@@ -721,8 +736,7 @@ def _upsert_record(uuid, metadata, embedding=None, embedding_kw=None, document=N
                         embedding_kw = COALESCE(EXCLUDED.embedding_kw, photo_metadata.embedding_kw),
                         {norm_set_clauses},
                         updated_at = now()
-                    """
-                ).format(
+                    """,
                     norm_cols=norm_cols,
                     norm_placeholders=norm_placeholders,
                     norm_set_clauses=norm_set_clauses,
@@ -731,7 +745,7 @@ def _upsert_record(uuid, metadata, embedding=None, embedding_kw=None, document=N
             )
         else:
             conn.execute(
-                sql.SQL(
+                _compose(
                     """
                     INSERT INTO photo_metadata (uuid, metadata, document, {norm_cols})
                     VALUES (%s, %s, %s, {norm_placeholders})
@@ -740,8 +754,7 @@ def _upsert_record(uuid, metadata, embedding=None, embedding_kw=None, document=N
                         document = COALESCE(EXCLUDED.document, photo_metadata.document),
                         {norm_set_clauses},
                         updated_at = now()
-                    """
-                ).format(
+                    """,
                     norm_cols=norm_cols,
                     norm_placeholders=norm_placeholders,
                     norm_set_clauses=norm_set_clauses,
@@ -1229,7 +1242,7 @@ def query_images(query_embedding, n_results, where_clause=None, include_embeddin
         # query_vector appears twice in the SELECT (once per COALESCE distance expression).
         params = [query_vector, query_vector, *filter_params, n_results]
 
-        query = sql.SQL(
+        query = _compose(
             """
             SELECT uuid, metadata,
                 LEAST(
@@ -1243,8 +1256,7 @@ def query_images(query_embedding, n_results, where_clause=None, include_embeddin
             {filter_sql}
             ORDER BY distance
             LIMIT %s
-            """
-        ).format(
+            """,
             select_embedding=sql.SQL(select_embedding),
             filter_sql=filter_sql,
         )
@@ -1315,14 +1327,15 @@ def search_document_text(term, where_clause=None, limit=300, use_word_boundary=F
 
     where_sql = sql.SQL("WHERE ") + sql.SQL(" AND ").join(conditions)
 
-    query = sql.SQL(
+    query = _compose(
         """
         SELECT uuid, metadata
         FROM photo_metadata
         {where_sql}
         LIMIT %s
-        """
-    ).format(where_sql=where_sql)
+        """,
+        where_sql=where_sql,
+    )
     all_params.append(limit)
 
     try:
@@ -1359,14 +1372,15 @@ def search_keyword_field(term, where_clause=None, limit=300):
 
     where_sql = sql.SQL("WHERE ") + sql.SQL(" AND ").join(conditions)
 
-    query = sql.SQL(
+    query = _compose(
         """
         SELECT uuid, metadata
         FROM photo_metadata
         {where_sql}
         LIMIT %s
-        """
-    ).format(where_sql=where_sql)
+        """,
+        where_sql=where_sql,
+    )
     all_params.append(limit)
 
     try:
@@ -1395,14 +1409,16 @@ def get_image_metadatas(ids=None, where_clause=None, include_embedding=False):
 
     with _connect_to_target() as conn:
         rows = conn.execute(
-            sql.SQL(
+            _compose(
                 """
                 SELECT {select_cols}
                 FROM photo_metadata
                 {filter_sql}
                 ORDER BY uuid
-                """
-            ).format(select_cols=select_cols, filter_sql=filter_sql),
+                """,
+                select_cols=select_cols,
+                filter_sql=filter_sql,
+            ),
             filter_params,
         ).fetchall()
 
@@ -1532,7 +1548,7 @@ def _ensure_style_refs():
     with _connect_to_target() as conn:
         conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
         conn.execute(
-            sql.SQL(
+            _compose(
                 """
                 CREATE TABLE IF NOT EXISTS style_ref_photos (
                     id                    BIGSERIAL PRIMARY KEY,
@@ -1562,8 +1578,7 @@ def _ensure_style_refs():
                     updated_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
                     UNIQUE (catalog_id, lrc_local_id)
                 )
-                """
-            ).format(
+                """,
                 clip_dim=sql.Literal(CLIP_EMBEDDING_DIMENSION),
                 text_dim=sql.Literal(TEXT_EMBEDDING_DIMENSION),
             )
@@ -1590,13 +1605,15 @@ def _ensure_style_refs():
         try:
             with _connect_to_target() as conn:
                 conn.execute(
-                    sql.SQL(
+                    _compose(
                         """
                         CREATE INDEX IF NOT EXISTS {idx}
                         ON style_ref_photos USING hnsw ({col} vector_cosine_ops)
                         WHERE {col} IS NOT NULL
-                        """
-                    ).format(idx=sql.Identifier(hnsw_name), col=sql.Identifier(column))
+                        """,
+                        idx=sql.Identifier(hnsw_name),
+                        col=sql.Identifier(column),
+                    )
                 )
         except psycopg.Error as e:
             logger.warning(
@@ -1608,14 +1625,16 @@ def _ensure_style_refs():
                 ivfflat_name = "style_ref_%s_ivfflat_idx" % column
                 with _connect_to_target() as conn:
                     conn.execute(
-                        sql.SQL(
+                        _compose(
                             """
                             CREATE INDEX IF NOT EXISTS {idx}
                             ON style_ref_photos USING ivfflat ({col} vector_cosine_ops)
                             WITH (lists = 100)
                             WHERE {col} IS NOT NULL
-                            """
-                        ).format(idx=sql.Identifier(ivfflat_name), col=sql.Identifier(column))
+                            """,
+                            idx=sql.Identifier(ivfflat_name),
+                            col=sql.Identifier(column),
+                        )
                     )
             except psycopg.Error as fallback_error:
                 logger.warning(
@@ -1826,13 +1845,14 @@ def get_style_ref_by_lrc(catalog_id, lrc_local_id):
     _ensure_style_refs()
     with _connect_to_target() as conn:
         row = conn.execute(
-            sql.SQL(
+            _compose(
                 """
                 SELECT {columns}
                 FROM style_ref_photos
                 WHERE catalog_id = %s AND lrc_local_id = %s
-                """
-            ).format(columns=_style_ref_select_columns()),
+                """,
+                columns=_style_ref_select_columns(),
+            ),
             (catalog_id, int(lrc_local_id)),
         ).fetchone()
     if not row:
@@ -1851,13 +1871,14 @@ def get_style_ref_rows(ids):
         return {}
     with _connect_to_target() as conn:
         rows = conn.execute(
-            sql.SQL(
+            _compose(
                 """
                 SELECT {columns}
                 FROM style_ref_photos
                 WHERE id = ANY(%s)
-                """
-            ).format(columns=_style_ref_select_columns()),
+                """,
+                columns=_style_ref_select_columns(),
+            ),
             (ids,),
         ).fetchall()
     results = {}
@@ -1892,15 +1913,14 @@ def query_style_ref_candidates(column, query_embedding, k, filters=None, exclude
         clauses.append(sql.SQL("NOT (catalog_id = %s AND lrc_local_id = %s)"))
         params.extend([str(exclude[0]), int(exclude[1])])
 
-    query = sql.SQL(
+    query = _compose(
         """
         SELECT {columns}, 1 - ({col} <=> %s::vector) AS similarity
         FROM style_ref_photos
         WHERE {where}
         ORDER BY {col} <=> %s::vector
         LIMIT %s
-        """
-    ).format(
+        """,
         columns=_style_ref_select_columns(),
         col=sql.Identifier(column),
         where=sql.SQL(" AND ").join(clauses),

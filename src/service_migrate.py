@@ -67,7 +67,9 @@ def _parse_progress(line: str, progress: dict) -> None:
       "Source '…': N photos to migrate."
     """
     m = re.search(
-        r"inserted:\s*(\d+).*without-embedding:\s*(\d+).*skipped:\s*(\d+).*failed:\s*(\d+)", line
+        r"inserted:\s*(\d+)[^\n]{0,200}without-embedding:\s*(\d+)[^\n]{0,200}"
+        r"skipped:\s*(\d+)[^\n]{0,200}failed:\s*(\d+)",
+        line,
     )
     if m:
         progress["inserted"]          = int(m.group(1))
