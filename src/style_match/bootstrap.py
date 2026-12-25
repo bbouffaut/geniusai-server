@@ -18,6 +18,7 @@ lrc_local_id so unchanged photos are skipped; the server upserts by
 
 import argparse
 import json
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -29,6 +30,23 @@ RAW_SUFFIXES = {".arw", ".cr2", ".cr3", ".nef", ".nrw", ".orf", ".raf", ".rw2", 
 JPEG_SUFFIXES = {".jpg", ".jpeg", ".jpe", ".png", ".webp", ".tif", ".tiff"}
 
 INDEX_ENDPOINT = "/style-match/index"
+
+
+def confined_path(candidate, option, base_dir=None):
+    """Resolve *candidate* and refuse anything outside the run directory.
+
+    ``--manifest`` and ``--progress-file`` come straight from the command line,
+    which an agent may be driving, so neither may point outside the directory the
+    uploader was started in (an allow-list of one path). Paths are resolved
+    first, so ``..`` segments and symlinks cannot escape either.
+    """
+    base = Path(base_dir or os.getcwd()).resolve()
+    resolved = Path(os.path.expanduser(str(candidate))).resolve()
+    if resolved != base and base not in resolved.parents:
+        raise SystemExit(
+            f"error: {option} must stay inside {base} (got {resolved})"
+        )
+    return resolved
 
 
 def resolve_current_look(entry):
@@ -153,7 +171,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=120)
     args = parser.parse_args()
 
-    manifest_path = Path(args.manifest)
+    manifest_path = confined_path(args.manifest, "--manifest")
     entries = json.loads(manifest_path.read_text())
     if not isinstance(entries, list):
         print("Manifest must be a JSON array of photo rows.", file=sys.stderr)
@@ -161,7 +179,7 @@ def main():
     if args.limit:
         entries = entries[: args.limit]
 
-    progress_path = Path(args.progress_file)
+    progress_path = confined_path(args.progress_file, "--progress-file")
     progress = load_progress(progress_path)
     processed = progress.setdefault("processed", {})
 

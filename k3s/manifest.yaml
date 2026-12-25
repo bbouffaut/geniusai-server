@@ -27,6 +27,9 @@ spec:
       labels:
         app: geniusai-server
     spec:
+      # The server never talks to the Kubernetes API: disable the automounted
+      # service account token (no RBAC binding is needed for this workload).
+      automountServiceAccountToken: false
       imagePullSecrets:
       - name: gitlab-registry
       containers:
@@ -49,9 +52,11 @@ spec:
           requests:
             cpu: 250m
             memory: 2.5Gi
+            ephemeral-storage: 1Gi
           limits:
             cpu: 1
             memory: 4Gi
+            ephemeral-storage: 4Gi
         # App takes ~60s to become ready (PG init + bge-m3 model load) — the
         # probes MUST wait longer than that, or the liveness probe kills the
         # container right as it's about to listen (observed crash loop).

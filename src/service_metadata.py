@@ -248,7 +248,7 @@ class AnalysisService:
         if provider not in self.providers:
             if not self.providers:
                 return MetadataGenerationResponse(uuid=uuid, success=False, error="No LLM providers available")
-            provider = list(self.providers.keys())[0]
+            provider = next(iter(self.providers))
             logger.warning(f"Requested provider '{provider}' not available, using fallback: {provider}")
         
         selected_provider = self.providers[provider]
@@ -301,7 +301,7 @@ class AnalysisService:
         if provider not in self.providers:
             if not self.providers:
                 return QualityScoreResponse(uuid=uuid, success=False, error="No LLM providers available")
-            provider = list(self.providers.keys())[0]
+            provider = next(iter(self.providers))
             logger.warning(f"Requested provider '{provider}' not available, using fallback: {provider}")
         
         selected_provider = self.providers[provider]

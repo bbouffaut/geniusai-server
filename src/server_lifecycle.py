@@ -158,13 +158,13 @@ def start_download_embedding_model():
 
 def _set_last_used():
     global _last_used
-    _last_used = datetime.datetime.utcnow()
+    _last_used = datetime.datetime.now(datetime.timezone.utc)
 
 
 def _needs_unload():
     if _last_used is None:
         return False
-    delta = datetime.datetime.utcnow() - _last_used
+    delta = datetime.datetime.now(datetime.timezone.utc) - _last_used
     return delta.total_seconds() >= IDLE_UNLOAD_SECONDS
 
 
@@ -430,13 +430,13 @@ def _clip_snapshot_download(**kwargs):
 
 def _set_clip_last_used():
     global _clip_last_used
-    _clip_last_used = datetime.datetime.utcnow()
+    _clip_last_used = datetime.datetime.now(datetime.timezone.utc)
 
 
 def _clip_needs_unload():
     if clip_model is None or _clip_last_used is None:
         return False
-    delta = datetime.datetime.utcnow() - _clip_last_used
+    delta = datetime.datetime.now(datetime.timezone.utc) - _clip_last_used
     return delta.total_seconds() >= IDLE_UNLOAD_SECONDS
 
 
